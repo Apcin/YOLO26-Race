@@ -14,6 +14,7 @@ from torch import nn
 from ultralytics.data import build_dataloader, build_yolo_dataset
 from ultralytics.engine.trainer import BaseTrainer
 from ultralytics.models import yolo
+from ultralytics.nn.modules.head import Detect
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils import DEFAULT_CFG, LOGGER, RANK
 from ultralytics.utils.patches import override_configs
@@ -145,6 +146,12 @@ class DetectionTrainer(BaseTrainer):
         self.model.nc = self.data["nc"]  # attach number of classes to model
         self.model.names = self.data["names"]  # attach class names to model
         self.model.args = self.args  # attach hyperparameters to model
+        if self.args.igam:
+            if type(self.model.model[-1]) is not Detect:
+                raise ValueError("igam=True currently supports the standard Detect head only")
+            if self.args.compile or self.args.distill_model is not None:
+                raise ValueError("igam=True currently requires compile=False and no distill_model")
+        self.model.model[-1].igam_enabled = self.args.igam
         if getattr(self.model, "end2end", False):
             self.model.set_head_attr(max_det=self.args.max_det)
 
@@ -225,6 +232,12 @@ class DetectionTrainer(BaseTrainer):
             LOGGER.info(
                 f"HBS enabled: training-only background smoothing on {levels} with kernels "
                 f"{head.hbs_kernel_sizes} and an auxiliary one-to-many loss."
+            )
+        if self.args.igam:
+            LOGGER.info(
+                f"IGAM enabled: gain={self.args.igam_gain}, scale={self.args.igam_scale}, "
+                f"warmup={self.args.igam_warmup_epochs}, ramp={self.args.igam_ramp_epochs}; "
+                "clean foreground classification only, with independent branch/level statistics."
             )
         return model
 

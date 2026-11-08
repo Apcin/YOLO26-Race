@@ -29,6 +29,14 @@ strip_reg: False # (bool) add a Strip R-CNN-style StripBlock to bbox regression 
 hbs: False # (bool) add training-only hierarchical background smoothing with an auxiliary detection loss
 hbs_all_levels: False # (bool) apply HBS to every detection level using SET stride-adaptive kernels (P3/P4/P5: 3/5/5)
 hbs_gain: 1.0 # (float) HBS auxiliary-loss gain relative to the clean one-to-many loss
+igam: False # (bool) training-only information-guided angular classification auxiliary loss (standard Detect)
+igam_gain: 0.1 # (float) final auxiliary gain, independent of the original BCE classification gain
+igam_scale: 30.0 # (float) cosine-logit scale
+igam_margin: 1.0 # (float) information-guided angular margin multiplier; 0 gives a cosine-only ablation
+igam_warmup_epochs: 10 # (int) initial epochs collecting statistics without auxiliary gradients
+igam_ramp_epochs: 10 # (int) epochs to ramp auxiliary gain after warmup; 0 disables the ramp
+igam_min_samples: 32 # (int) minimum observations per class/level; also requires at least feature_dim + 1
+igam_ema: 0.9 # (float) retention of previous category information estimates
 verbose: True # (bool) print verbose logs
 seed: 0 # (int) random seed for reproducibility
 deterministic: True # (bool) enable deterministic ops; reproducible but may be slower

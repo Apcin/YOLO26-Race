@@ -536,6 +536,9 @@ class BaseTrainer:
                     )
                     batch = loss = preds = None
                     self.loss = self.loss_items = self.tloss = None
+                    criterion = getattr(unwrap_model(self.model), "criterion", None)
+                    if hasattr(criterion, "reset_igam_epoch"):
+                        criterion.reset_igam_epoch()
                     self._clear_memory()
                     self._build_train_pipeline()  # rebuild dataloaders, optimizer, scheduler
                     self.scheduler.last_epoch = self.start_epoch - 1
@@ -735,6 +738,7 @@ class BaseTrainer:
 
         # Serialize ckpt to a byte buffer once (faster than repeated torch.save() calls)
         buffer = io.BytesIO()
+        criterion = getattr(unwrap_model(self.model), "criterion", None)
         torch.save(
             {
                 "epoch": self.epoch,
@@ -744,6 +748,7 @@ class BaseTrainer:
                 "updates": self.ema.updates,
                 "optimizer": convert_optimizer_state_dict_to_fp16(deepcopy(self.optimizer.state_dict())),
                 "scaler": self.scaler.state_dict(),
+                "igam_state": criterion.igam_state_dict() if hasattr(criterion, "igam_state_dict") else None,
                 "train_args": vars(self.args),  # save as dict
                 "train_metrics": {**self.metrics, "fitness": self.fitness},
                 "train_results": self.read_results_csv(),
@@ -1009,6 +1014,11 @@ class BaseTrainer:
             self.ema.ema.load_state_dict(ckpt["ema"].float().state_dict())
             self.ema.updates = ckpt["updates"]
         self.best_fitness = ckpt.get("best_fitness")
+        if ckpt.get("igam_state") is not None and getattr(self.args, "igam", False):
+            model = unwrap_model(self.model)
+            if getattr(model, "criterion", None) is None:
+                model.criterion = model.init_criterion()
+            model.criterion.load_igam_state_dict(ckpt["igam_state"])
 
     def _handle_nan_recovery(self, epoch):
         """Detect and recover from NaN/Inf loss by loading last checkpoint."""
@@ -1065,12 +1075,11 @@ class BaseTrainer:
                 f"{self.model} has been trained for {ckpt['epoch']} epochs. Fine-tuning for {self.epochs} more epochs."
             )
             self.epochs += ckpt["epoch"]  # finetune additional epochs
-        self._load_checkpoint_state(ckpt)
         if getattr(unwrap_model(self.model), "end2end", False):
             # initialize loss and resume o2o and o2m args
             unwrap_model(self.model).criterion = unwrap_model(self.model).init_criterion()
-            unwrap_model(self.model).criterion.updates = start_epoch - 1
-            unwrap_model(self.model).criterion.update()
+            unwrap_model(self.model).criterion.set_epoch(start_epoch)
+        self._load_checkpoint_state(ckpt)
         self.start_epoch = start_epoch
         if start_epoch > (self.epochs - self.args.close_mosaic):
             self._close_dataloader_mosaic()

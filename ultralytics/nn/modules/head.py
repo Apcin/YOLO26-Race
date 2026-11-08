@@ -219,6 +219,7 @@ class Detect(nn.Module):
         self.hbs_channels = tuple(ch)
         self.hbs_all_levels = False
         self.hbs_kernel_sizes = ()
+        self.igam_enabled = False
 
     def enable_reg_strip(self, kernel_size: int = 19) -> None:
         """Insert a StripBlock after the first local convolution in every bbox regression tower."""
@@ -305,13 +306,24 @@ class Detect(nn.Module):
         self._end2end = value
 
     def forward_head(
-        self, x: list[torch.Tensor], box_head: torch.nn.Module = None, cls_head: torch.nn.Module = None
+        self,
+        x: list[torch.Tensor],
+        box_head: torch.nn.Module = None,
+        cls_head: torch.nn.Module = None,
+        return_cls_features: bool = False,
     ) -> dict[str, torch.Tensor]:
         """Concatenates and returns predicted bounding boxes and class probabilities."""
         if box_head is None or cls_head is None:  # for fused inference
             return {}
         bs = x[0].shape[0]  # batch size
         boxes = torch.cat([box_head[i](x[i]).view(bs, 4 * self.reg_max, -1) for i in range(self.nl)], dim=-1)
+        if return_cls_features:
+            # Reuse the classification tower's actual embeddings without a second forward or hooks.
+            cls_features = [cls_head[i][:-1](x[i]) for i in range(self.nl)]
+            scores = torch.cat(
+                [cls_head[i][-1](cls_features[i]).view(bs, self.nc, -1) for i in range(self.nl)], dim=-1
+            )
+            return {"boxes": boxes, "scores": scores, "feats": x, "cls_features": cls_features}
         scores = torch.cat([cls_head[i](x[i]).view(bs, self.nc, -1) for i in range(self.nl)], dim=-1)
         return {"boxes": boxes, "scores": scores, "feats": x}
 
@@ -319,10 +331,12 @@ class Detect(nn.Module):
         self, x: list[torch.Tensor]
     ) -> dict[str, torch.Tensor] | torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Concatenates and returns predicted bounding boxes and class probabilities."""
-        preds = self.forward_head(x, **self.one2many)
+        capture = self.training and getattr(self, "igam_enabled", False)
+        capture_kwargs = {"return_cls_features": True} if capture else {}
+        preds = self.forward_head(x, **self.one2many, **capture_kwargs)
         if self.end2end:
             x_detach = [xi.detach() for xi in x] if self.training else x  # detach keeps one2one out of the backbone
-            one2one = self.forward_head(x_detach, **self.one2one)
+            one2one = self.forward_head(x_detach, **self.one2one, **capture_kwargs)
             preds = {"one2many": preds, "one2one": one2one}
         if self.training:
             return preds

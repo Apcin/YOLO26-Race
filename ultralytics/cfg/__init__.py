@@ -218,6 +218,9 @@ CFG_FLOAT_KEYS = frozenset(
         "workspace",
         "batch",
         "hbs_gain",
+        "igam_gain",
+        "igam_scale",
+        "igam_margin",
     }
 )
 CFG_FRACTION_KEYS = frozenset(
@@ -226,6 +229,7 @@ CFG_FRACTION_KEYS = frozenset(
         "lr0",
         "lrf",
         "cls_pw",
+        "igam_ema",
         "momentum",
         "weight_decay",
         "warmup_momentum",
@@ -263,6 +267,9 @@ CFG_INT_KEYS = frozenset(
         "line_width",
         "nbs",
         "save_period",
+        "igam_warmup_epochs",
+        "igam_ramp_epochs",
+        "igam_min_samples",
     }
 )
 CFG_INT_MIN = {  # minimum valid values for integer arguments used as divisors, sizes or seeds
@@ -271,6 +278,9 @@ CFG_INT_MIN = {  # minimum valid values for integer arguments used as divisors, 
     "mask_ratio": 1,
     "vid_stride": 1,
     "seed": 0,
+    "igam_warmup_epochs": 0,
+    "igam_ramp_epochs": 0,
+    "igam_min_samples": 2,
 }
 CFG_BOOL_KEYS = frozenset(
     {  # boolean-only arguments
@@ -310,6 +320,7 @@ CFG_BOOL_KEYS = frozenset(
         "strip_reg",
         "hbs",
         "hbs_all_levels",
+        "igam",
     }
 )
 CFG_STR_KEYS = frozenset({"optimizer", "split", "copy_paste_mode", "auto_augment"})
@@ -434,7 +445,7 @@ def check_cfg(cfg: dict, hard: bool = True) -> None:
                         f"'{k}={v}' is of invalid type {type(v).__name__}. "
                         f"Valid '{k}' types are int (i.e. '{k}=0') or float (i.e. '{k}=0.5')"
                     )
-                cfg[k] = float(v)
+                cfg[k] = v = float(v)
             elif k == "scale":
                 if isinstance(v, (list, tuple)):
                     if len(v) != 2 or not all(isinstance(x, (int, float)) for x in v):
@@ -501,6 +512,9 @@ def check_cfg(cfg: dict, hard: bool = True) -> None:
                         )
                 else:
                     cfg[k] = scheme
+            if k in {"igam_gain", "igam_scale", "igam_margin"}:
+                if not (v >= 0.0) or v == float("inf") or (k == "igam_scale" and v == 0):
+                    raise ValueError(f"'{k}' must be finite and {'positive' if k == 'igam_scale' else 'nonnegative'}.")
 
 
 def get_save_dir(args: SimpleNamespace, name: str | None = None) -> Path:
@@ -528,7 +542,9 @@ def get_save_dir(args: SimpleNamespace, name: str | None = None) -> Path:
 
         project = args.project or ""
         if not Path(project).is_absolute():
-            base = ROOT.parent / "tests/tmp/runs" if TESTS_RUNNING else Path(SETTINGS["runs_dir"])
+            # Keep relative projects local to this checkout. SETTINGS["runs_dir"] is user-global and may still point
+            # at another cloned repository, which would silently send training outputs to the wrong workspace.
+            base = ROOT.parent / "tests/tmp/runs" if TESTS_RUNNING else ROOT.parent / "runs"
             worker = os.environ.get("PYTEST_XDIST_WORKER")
             if worker and TESTS_RUNNING:  # isolate parallel pytest-xdist workers
                 base = base / worker

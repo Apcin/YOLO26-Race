@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from ultralytics.utils.igam import IGAMAuxiliary
 from ultralytics.utils.metrics import CITYSCAPES_WEIGHT, OKS_SIGMA, RLE_WEIGHT
 from ultralytics.utils.ops import crop_mask, xywh2xyxy, xyxy2xywh
 from ultralytics.utils.tal import RotatedTaskAlignedAssigner, TaskAlignedAssigner, dist2bbox, dist2rbox, make_anchors
@@ -355,6 +356,16 @@ class v8DetectionLoss:
 
         self.use_dfl = m.reg_max > 1
         self.loss_names = "box_loss", "cls_loss", "dfl_loss" if self.use_dfl else "l1_loss"
+        self.igam = None
+        if getattr(h, "igam", False):
+            from ultralytics.nn.modules.head import Detect
+
+            if type(m) is not Detect:
+                raise ValueError("igam=True currently supports the standard Detect head only")
+            m.igam_enabled = True
+            self.loss_names += ("igam_loss",)
+            if not m.end2end:
+                self.igam = IGAMAuxiliary(m.cv3, self.nc, h)
 
         # Class weights for handling imbalanced datasets
         self.class_weights = getattr(model, "class_weights", None)
@@ -457,6 +468,12 @@ class v8DetectionLoss:
         loss[0] *= self.hyp.box  # box gain
         loss[1] *= self.hyp.cls  # cls gain
         loss[2] *= self.hyp.dfl  # dfl gain
+        if self.igam is not None:
+            # HBS/eval do not expose classifier embeddings and cannot update training statistics.
+            auxiliary = loss.new_zeros(())
+            if self.igam.heads.training and "cls_features" in preds:
+                auxiliary = self.igam(preds["cls_features"], fg_mask, target_gt_idx, target_scores, gt_labels)
+            loss = torch.cat((loss, auxiliary.unsqueeze(0)))
         return (
             (fg_mask, target_gt_idx, target_bboxes, anchor_points, stride_tensor),
             loss,
@@ -484,6 +501,26 @@ class v8DetectionLoss:
         batch_size = preds["boxes"].shape[0]
         loss, loss_detach = self.get_assigned_targets_and_loss(preds, batch)[1:]
         return loss * batch_size, loss_detach
+
+    def update(self) -> None:
+        """Refresh category information at the end of each training epoch."""
+        if self.igam is not None:
+            self.igam.update()
+
+    def igam_state_dict(self):
+        """Return training statistics separately from the stripped inference model."""
+        return self.igam.state_dict() if self.igam is not None else None
+
+    def reset_igam_epoch(self) -> None:
+        """Discard observations from a failed epoch attempt while retaining completed history."""
+        if self.igam is not None:
+            for moments in self.igam.local:
+                moments.clear()
+
+    def load_igam_state_dict(self, state) -> None:
+        """Restore enabled auxiliary statistics for resume and NaN recovery."""
+        if self.igam is not None and state is not None:
+            self.igam.load_state_dict(state)
 
 
 class v8SegmentationLoss(v8DetectionLoss):
@@ -1306,6 +1343,11 @@ class E2ELoss:
         self.o2m_copy = self.o2m
         # final gain
         self.final_o2m = 0.1
+        if getattr(model.args, "igam", False):
+            if loss_fn is not v8DetectionLoss:
+                raise ValueError("IGAM currently supports standard detection losses only")
+            self.one2many.igam = IGAMAuxiliary(self.head.cv3, self.head.nc, model.args, "one2many")
+            self.one2one.igam = IGAMAuxiliary(self.head.one2one_cv3, self.head.nc, model.args, "one2one")
 
     def __call__(self, preds: Any, batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Calculate the sum of the loss for box, cls and dfl multiplied by batch size."""
@@ -1318,13 +1360,48 @@ class E2ELoss:
             enhanced = self.head.hbs_features(one2many["feats"], batch)
             hbs_preds = self.head.forward_head(enhanced, **self.head.one2many)
             loss = loss + self.one2many.hyp.hbs_gain * self.o2m * self.one2many.loss(hbs_preds, batch)[0]
-        return loss, loss_one2one[1]
+        metrics = dict(loss_one2one[1])
+        if getattr(self.one2many, "igam", None) is not None:
+            metrics["igam_loss"] = (
+                self.o2m * loss_one2many[1]["igam_loss"] + self.o2o * loss_one2one[1]["igam_loss"]
+            )
+        return loss, metrics
 
     def update(self) -> None:
         """Update the weights for one-to-many and one-to-one losses based on the decay schedule."""
-        self.updates += 1
-        self.o2m = self.decay(self.updates)
+        self.set_epoch(self.updates + 1)
+        if getattr(self.one2many, "igam", None) is not None:
+            self.one2many.update()
+            self.one2one.update()
+
+    def set_epoch(self, completed: int) -> None:
+        """Set the branch schedule without refreshing or advancing category statistics."""
+        self.updates = completed
+        self.o2m = self.decay(completed)
         self.o2o = max(self.total - self.o2m, 0)
+
+    def igam_state_dict(self):
+        """Save both classification feature spaces and their branch-weight schedule."""
+        if getattr(self.one2many, "igam", None) is None:
+            return None
+        return {
+            "updates": self.updates,
+            "one2many": self.one2many.igam_state_dict(),
+            "one2one": self.one2one.igam_state_dict(),
+        }
+
+    def load_igam_state_dict(self, state) -> None:
+        """Restore auxiliary state without an extra epoch update."""
+        if state is not None and getattr(self.one2many, "igam", None) is not None:
+            self.one2many.load_igam_state_dict(state["one2many"])
+            self.one2one.load_igam_state_dict(state["one2one"])
+            self.set_epoch(state["updates"])
+
+    def reset_igam_epoch(self) -> None:
+        """Clear both branches' partial-epoch statistics when the trainer retries after OOM."""
+        if getattr(self.one2many, "igam", None) is not None:
+            self.one2many.reset_igam_epoch()
+            self.one2one.reset_igam_epoch()
 
     def decay(self, x) -> float:
         """Calculate the decayed weight for one-to-many loss based on the current update step."""
