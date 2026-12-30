@@ -743,8 +743,8 @@ def check_cls_dataset(dataset: str | Path, split: str = "") -> dict[str, Any]:
 
 def compress_one_image(f: str, f_new: str | None = None, max_dim: int = 1920, quality: int = 50):
     """Compress a single image file to reduced size while preserving its aspect ratio and quality using either the
-    Python Imaging Library (PIL) or OpenCV library. If the input image is smaller than the maximum dimension, it
-    will not be resized.
+    Python Imaging Library (PIL) or OpenCV library. If the input image is smaller than the maximum dimension, it will
+    not be resized.
 
     Args:
         f (str): The path to the input image file.
