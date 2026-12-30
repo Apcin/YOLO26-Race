@@ -1362,9 +1362,7 @@ class E2ELoss:
             loss = loss + self.one2many.hyp.hbs_gain * self.o2m * self.one2many.loss(hbs_preds, batch)[0]
         metrics = dict(loss_one2one[1])
         if getattr(self.one2many, "igam", None) is not None:
-            metrics["igam_loss"] = (
-                self.o2m * loss_one2many[1]["igam_loss"] + self.o2o * loss_one2one[1]["igam_loss"]
-            )
+            metrics["igam_loss"] = self.o2m * loss_one2many[1]["igam_loss"] + self.o2o * loss_one2one[1]["igam_loss"]
         return loss, metrics
 
     def update(self) -> None:
