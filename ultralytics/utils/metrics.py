@@ -616,8 +616,7 @@ class ConfusionMatrix(DataExportMixin):
 
     def summary(self, normalize: bool = False, decimals: int = 5) -> list[dict[str, float]]:
         """Generate a summarized representation of the confusion matrix as a list of dictionaries, with optional
-        normalization. This is useful for exporting the matrix to various formats such as CSV, XML, HTML, JSON,
-        or SQL.
+        normalization. This is useful for exporting the matrix to various formats such as CSV, XML, HTML, JSON, or SQL.
 
         Args:
             normalize (bool): Whether to normalize the confusion matrix values.
@@ -1388,8 +1387,7 @@ class SegmentMetrics(DetMetrics):
 
     def summary(self, normalize: bool = True, decimals: int = 5) -> list[dict[str, Any]]:
         """Generate a summarized representation of per-class segmentation metrics as a list of dictionaries. Includes
-        both box and mask scalar metrics (mAP, mAP50, mAP75) alongside precision, recall, and F1-score for
-        each class.
+        both box and mask scalar metrics (mAP, mAP50, mAP75) alongside precision, recall, and F1-score for each class.
 
         Args:
             normalize (bool): For Segment metrics, everything is normalized by default [0-1].
