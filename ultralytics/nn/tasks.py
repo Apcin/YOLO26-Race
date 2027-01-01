@@ -1683,8 +1683,8 @@ class _SafeLoad:
     @classmethod
     def _build(cls):
         """Auto-discover `nn.Module` subclasses across `torch.nn` and the ultralytics model families, registered under
-        every namespace path they are reachable from (covering re-exports such as `block.RealNVP` as
-        `head.RealNVP`), plus legacy aliases.
+        every namespace path they are reachable from (covering re-exports such as `block.RealNVP` as `head.RealNVP`),
+        plus legacy aliases.
 
         Returns:
             (dict): `torch.serialization.add_safe_globals` entries — classes and `(obj, "module.Name")` aliases — keyed
@@ -1758,8 +1758,8 @@ class _SafeLoad:
 
 def torch_safe_load(weight, safe_only=None):
     """Attempt to load a PyTorch model with the torch.load() function. If a ModuleNotFoundError is raised, it catches
-    the error, logs a warning message, and attempts to install the missing module via the check_requirements()
-    function. After installation, the function again attempts to load the model using torch.load().
+    the error, logs a warning message, and attempts to install the missing module via the check_requirements() function.
+    After installation, the function again attempts to load the model using torch.load().
 
     Args:
         weight (str | Path): The file path of the PyTorch model.

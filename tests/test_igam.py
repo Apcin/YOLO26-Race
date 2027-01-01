@@ -18,10 +18,15 @@ from ultralytics.utils.igam import ClassMoments, IGAMAuxiliary
 
 def make_aux(nc=3, dim=4, **overrides):
     """Construct a tiny feature space for comparison to analytical results."""
-    hyp = get_cfg(overrides={
-        "igam": True, "igam_warmup_epochs": 0, "igam_ramp_epochs": 0, "igam_min_samples": 2,
-        **overrides,
-    })
+    hyp = get_cfg(
+        overrides={
+            "igam": True,
+            "igam_warmup_epochs": 0,
+            "igam_ramp_epochs": 0,
+            "igam_min_samples": 2,
+            **overrides,
+        }
+    )
     heads = nn.ModuleList([nn.Sequential(nn.Conv2d(dim, nc, 1))])
     return IGAMAuxiliary(heads, nc, hyp)
 
@@ -58,9 +63,15 @@ class TestIGAM(unittest.TestCase):
         """Reject invalid switches, non-finite gains and out-of-range epoch settings."""
         self.assertTrue(get_cfg(overrides={"igam": True}).igam)
         for key, value in (
-            ("igam", "yes"), ("igam_gain", -0.1), ("igam_gain", float("nan")),
-            ("igam_scale", 0), ("igam_scale", float("inf")), ("igam_margin", -1),
-            ("igam_warmup_epochs", -1), ("igam_ramp_epochs", -1), ("igam_min_samples", 1),
+            ("igam", "yes"),
+            ("igam_gain", -0.1),
+            ("igam_gain", float("nan")),
+            ("igam_scale", 0),
+            ("igam_scale", float("inf")),
+            ("igam_margin", -1),
+            ("igam_warmup_epochs", -1),
+            ("igam_ramp_epochs", -1),
+            ("igam_min_samples", 1),
             ("igam_ema", 1.1),
         ):
             with self.subTest(key=key, value=value), self.assertRaises((ValueError, TypeError)):
@@ -90,10 +101,13 @@ class TestIGAM(unittest.TestCase):
         expected = copy.deepcopy(left)
         expected.merge(right)
         delta = right.mean - expected.mean
-        remote = iter([
-            right.count, right.mean * right.count[:, None],
-            right.m2 + delta.unsqueeze(2) * delta.unsqueeze(1) * right.count[:, None, None],
-        ])
+        remote = iter(
+            [
+                right.count,
+                right.mean * right.count[:, None],
+                right.m2 + delta.unsqueeze(2) * delta.unsqueeze(1) * right.count[:, None, None],
+            ]
+        )
         with patch("ultralytics.utils.igam.dist.is_initialized", return_value=True), patch(
             "ultralytics.utils.igam.dist.all_reduce", side_effect=lambda tensor: tensor.add_(next(remote))
         ):
@@ -187,8 +201,11 @@ class TestIGAM(unittest.TestCase):
         aux.epoch = 3
         self.assertEqual(aux.gain, 0.2)
         result = aux(
-            [torch.randn(2, 4, 1, 3)], torch.zeros(2, 3, dtype=torch.bool),
-            torch.zeros(2, 3, dtype=torch.long), torch.zeros(2, 3, 3), torch.empty(2, 0, 1),
+            [torch.randn(2, 4, 1, 3)],
+            torch.zeros(2, 3, dtype=torch.bool),
+            torch.zeros(2, 3, dtype=torch.long),
+            torch.zeros(2, 3, 3),
+            torch.empty(2, 0, 1),
         )
         self.assertEqual(result, 0)
         self.assertEqual(aux.local[0].count.sum(), 0)
@@ -199,8 +216,11 @@ class TestIGAM(unittest.TestCase):
         feature = torch.randn(1, 4, 1, 2).bfloat16().requires_grad_()
         with torch.autocast("cpu", dtype=torch.bfloat16):
             loss = aux(
-                [feature], torch.ones(1, 2, dtype=torch.bool), torch.tensor([[0, 1]]),
-                torch.tensor([[[0.5, 0, 0], [0, 0.8, 0]]]), torch.tensor([[[0], [1]]]),
+                [feature],
+                torch.ones(1, 2, dtype=torch.bool),
+                torch.tensor([[0, 1]]),
+                torch.tensor([[[0.5, 0, 0], [0, 0.8, 0]]]),
+                torch.tensor([[[0], [1]]]),
             )
         loss.backward()
         self.assertEqual(loss.dtype, torch.float32)
@@ -218,7 +238,7 @@ class TestIGAM(unittest.TestCase):
         loss, metrics = model(batch)
         criterion = model.criterion
         self.assertGreater(metrics["igam_loss"], 0)
-        backbone_grad, = torch.autograd.grad(loss[-1], model.model[0].conv.weight, retain_graph=True)
+        (backbone_grad,) = torch.autograd.grad(loss[-1], model.model[0].conv.weight, retain_graph=True)
         self.assertGreater(backbone_grad.abs().sum(), 0)
         loss.sum().backward()
         for heads in (head.cv3, head.one2one_cv3):
@@ -290,14 +310,16 @@ class TestIGAM(unittest.TestCase):
         after = [m for b in (model.criterion.one2many, model.criterion.one2one) for m in b.igam.pending]
         for before, current in zip(pending, after):
             torch.testing.assert_close(before, current.count)
-        self.assertEqual(sum(int(m.count.sum()) for b in (
-            model.criterion.one2many, model.criterion.one2one
-        ) for m in b.igam.local), 0)
+        self.assertEqual(
+            sum(int(m.count.sum()) for b in (model.criterion.one2many, model.criterion.one2one) for m in b.igam.local),
+            0,
+        )
 
     def test_other_head_forward_signatures(self):
         """Opt-in Detect keywords must not be passed to Segment, Pose and OBB overrides."""
         for model_cls, yaml in (
-            (SegmentationModel, "yolo26n-seg.yaml"), (OBBModel, "yolo26n-obb.yaml"),
+            (SegmentationModel, "yolo26n-seg.yaml"),
+            (OBBModel, "yolo26n-obb.yaml"),
             (PoseModel, "yolo26n-pose.yaml"),
         ):
             with self.subTest(task=yaml):
