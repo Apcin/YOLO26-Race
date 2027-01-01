@@ -42,12 +42,9 @@ from ultralytics.data.augment import LetterBox
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_MODEL = (
-    ROOT / "runs/detect/runs/competition25/"
-    "yolo26m-add-mvrsd-shiprs-deldup-fsc-v5-all-adaptive/weights/best.pt"
+    ROOT / "runs/detect/runs/competition25/yolo26m-add-mvrsd-shiprs-deldup-fsc-v5-all-adaptive/weights/best.pt"
 )
-DEFAULT_IMAGES = Path(
-    "/mnt/shared_data/wangzijian/datasets/object_detection/new_dataset_deldup_fsc_v5.pt/images"
-)
+DEFAULT_IMAGES = Path("/mnt/shared_data/wangzijian/datasets/object_detection/new_dataset_deldup_fsc_v5.pt/images")
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 
@@ -81,7 +78,7 @@ def select_samples(images: Path, labels: Path, count: int, requested: list[str] 
     candidates = []
     if requested:
         paths = [Path(name) if Path(name).is_absolute() else images / name for name in requested]
-        if len(set(path.resolve() for path in paths)) != len(paths):
+        if len({path.resolve() for path in paths}) != len(paths):
             raise ValueError("--images must contain distinct samples")
     else:
         paths = sorted(path for path in images.rglob("*") if path.suffix.lower() in IMAGE_SUFFIXES)
@@ -180,14 +177,18 @@ def shared_pca(before: np.ndarray, after: np.ndarray) -> tuple[np.ndarray, np.nd
     if high <= low:
         high = low + 1.0
     maps = scores.reshape(2, height, width).astype(np.float32)
-    return maps[0], maps[1], {
-        "explained_variance_ratio": float(max(eigenvalues[-1], 0) / max(eigenvalues.clip(0).sum(), 1e-30)),
-        "vmin": low,
-        "vmax": high,
-        "component": component.tolist(),
-        "mean": mean.tolist(),
-        "method": "joint PC1; shared basis, sign and full min/max color scale; Blues colormap",
-    }
+    return (
+        maps[0],
+        maps[1],
+        {
+            "explained_variance_ratio": float(max(eigenvalues[-1], 0) / max(eigenvalues.clip(0).sum(), 1e-30)),
+            "vmin": low,
+            "vmax": high,
+            "component": component.tolist(),
+            "mean": mean.tolist(),
+            "method": "joint PC1; shared basis, sign and full min/max color scale; Blues colormap",
+        },
+    )
 
 
 def align_map(feature_map: np.ndarray, params: dict, shape: tuple[int, int], imgsz: int) -> np.ndarray:
@@ -207,8 +208,7 @@ def save_panel(path: Path, image: np.ndarray, dpi: int, **kwargs) -> None:
     artist = axis.imshow(image, **kwargs.get("display", {}))
     for row in kwargs.get("labels", []):
         cx, cy, bw, bh = row[1:] * np.asarray([width, height, width, height])
-        axis.add_patch(Rectangle((cx - bw / 2, cy - bh / 2), bw, bh, fill=False,
-                                 edgecolor="lime", linewidth=0.65))
+        axis.add_patch(Rectangle((cx - bw / 2, cy - bh / 2), bw, bh, fill=False, edgecolor="lime", linewidth=0.65))
     axis.set_axis_off()
     if image.ndim == 2:
         color_axis = figure.add_axes((0.89, 0.12, 0.023, 0.68))
@@ -292,9 +292,11 @@ def main() -> None:
         features = extract_features(model, tensor)
         enhanced = head.hbs_features(features, batch)
         original, after = features[args.level], enhanced[args.level]
-        foreground = head.hbs[args.level].foreground_mask(original, batch) if isinstance(
-            head.hbs, torch.nn.ModuleList
-        ) else head.hbs.foreground_mask(original, batch)
+        foreground = (
+            head.hbs[args.level].foreground_mask(original, batch)
+            if isinstance(head.hbs, torch.nn.ModuleList)
+            else head.hbs.foreground_mask(original, batch)
+        )
         foreground_error = float(((original - after) * foreground).abs().max())
         if foreground_error != 0.0:
             raise RuntimeError(f"HBS unexpectedly modified foreground features: max error {foreground_error}")
@@ -306,22 +308,32 @@ def main() -> None:
         after_map = align_map(after_map, params, image.shape[:2], args.imgsz)
         stem = f"sample{index:02d}_{image_path.stem}"
         paths = [
-            args.output / f"{stem}_{suffix}.png"
-            for suffix in ("01_input_gt", "02_pca_before_hbs", "03_pca_with_hbs")
+            args.output / f"{stem}_{suffix}.png" for suffix in ("01_input_gt", "02_pca_before_hbs", "03_pca_with_hbs")
         ]
         save_panel(paths[0], cv2.cvtColor(image, cv2.COLOR_BGR2RGB), args.dpi, labels=gt)
         display = {"cmap": "Blues", "vmin": pca["vmin"], "vmax": pca["vmax"], "interpolation": "nearest"}
         save_panel(paths[1], before_map, args.dpi, display=display)
         save_panel(paths[2], after_map, args.dpi, display=display)
-        metadata["samples"].append({
-            "image": str(image_path), "labels": str(label_path), "gt_count": len(gt),
-            "class_counts": {str(int(cls)): int(count) for cls, count in zip(*np.unique(gt[:, 0], return_counts=True))},
-            "feature_shape": list(original.shape), "foreground_max_abs_error": foreground_error,
-            "hbs_mean_abs_change": float((original - after).abs().mean()),
-            "pca": pca, "outputs": [str(path.resolve()) for path in paths],
-        })
-        print(f"[{index}/{len(samples)}] {image_path.name}: {len(gt)} GT, {level_name} {list(original.shape)}, "
-              f"PC1 variance {pca['explained_variance_ratio']:.2%}; saved 3 PNGs", flush=True)
+        metadata["samples"].append(
+            {
+                "image": str(image_path),
+                "labels": str(label_path),
+                "gt_count": len(gt),
+                "class_counts": {
+                    str(int(cls)): int(count) for cls, count in zip(*np.unique(gt[:, 0], return_counts=True))
+                },
+                "feature_shape": list(original.shape),
+                "foreground_max_abs_error": foreground_error,
+                "hbs_mean_abs_change": float((original - after).abs().mean()),
+                "pca": pca,
+                "outputs": [str(path.resolve()) for path in paths],
+            }
+        )
+        print(
+            f"[{index}/{len(samples)}] {image_path.name}: {len(gt)} GT, {level_name} {list(original.shape)}, "
+            f"PC1 variance {pca['explained_variance_ratio']:.2%}; saved 3 PNGs",
+            flush=True,
+        )
     (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
     (args.output / "README.txt").write_text(
         "参考 SET 论文图4，绘制当前项目 YOLO26 的特征，不是 FCOS。\n"
