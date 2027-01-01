@@ -904,8 +904,8 @@ class SAM2VideoPredictor(SAM2Predictor):
 
     def inference(self, im, bboxes=None, points=None, labels=None, masks=None):
         """Perform image segmentation inference based on the given input cues, using the currently loaded image. This
-        method leverages SAM's (Segment Anything Model) architecture consisting of image encoder, prompt
-        encoder, and mask decoder for real-time and promptable segmentation tasks.
+        method leverages SAM's (Segment Anything Model) architecture consisting of image encoder, prompt encoder, and
+        mask decoder for real-time and promptable segmentation tasks.
 
         Args:
             im (torch.Tensor): The preprocessed input image in tensor format, with shape (N, C, H, W).
@@ -1934,10 +1934,10 @@ class SAM2DynamicInteractivePredictor(SAM2Predictor):
         update_memory: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Perform inference on a single image with optional bounding boxes, masks, points and object IDs. It has two
-        modes: one is to run inference on a single image without updating the memory, and the other is to update
-        the memory with the provided prompts and object IDs. When update_memory is True, it will update the
-        memory with the provided prompts and obj_ids. When update_memory is False, it will only run inference on
-        the provided image without updating the memory.
+        modes: one is to run inference on a single image without updating the memory, and the other is to update the
+        memory with the provided prompts and object IDs. When update_memory is True, it will update the memory with the
+        provided prompts and obj_ids. When update_memory is False, it will only run inference on the provided image
+        without updating the memory.
 
         Args:
             im (torch.Tensor | np.ndarray): The input image tensor or numpy array.
@@ -2440,8 +2440,8 @@ class SAM3VideoPredictor(SAM2VideoPredictor, SAM3Predictor):
 
     def propagate_in_video(self, inference_state, frame_idx):
         """Perform image segmentation inference based on the given input cues, using the currently loaded image. This
-        method leverages SAM's (Segment Anything Model) architecture consisting of image encoder, prompt
-        encoder, and mask decoder for real-time and promptable segmentation tasks.
+        method leverages SAM's (Segment Anything Model) architecture consisting of image encoder, prompt encoder, and
+        mask decoder for real-time and promptable segmentation tasks.
 
         Args:
             inference_state (dict): The current state of inference, including input cues and previous outputs.
@@ -2819,8 +2819,8 @@ class SAM3VideoSemanticPredictor(SAM3SemanticPredictor):
         allow_new_detections: bool = True,
     ):
         """This function handles one-step inference for the DenseTracking model in an SPMD manner. At a high-level, all
-        GPUs execute the same function calls as if it's done on a single GPU, while under the hood, some
-        function calls involve distributed computation based on sharded SAM2 states.
+        GPUs execute the same function calls as if it's done on a single GPU, while under the hood, some function calls
+        involve distributed computation based on sharded SAM2 states.
 
         - `input_batch` contains image and other inputs on the entire video; it should be identical across GPUs
         - `tracker_states_local` holds the local masklet information in this GPU shard
